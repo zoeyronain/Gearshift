@@ -121,3 +121,15 @@ def test_no_lighting_flag_leaves_the_leds_alone(monkeypatch):
         "uid": "sn-1234abcd", "lighting": {"all": {"effect": "fixed", "color": "#FF8000"}}}})
     assert r["ok"] is False and "--no-lighting" in r["reason"]
     assert kb.sw_light is None and kb.perkey_fills == []
+
+
+def test_evdev_proxy_swaps_a_grabbed_node_for_its_virtual_one():
+    names = {"/dev/input/event7": "Logitech G903 LS", "/dev/input/event9": "Logitech G903 LS Keyboard"}
+    virtual = {"G903 Debounced": "/dev/input/event18"}
+    got = M.use_proxies(sorted(names), {"Logitech G903 LS": "G903 Debounced"},
+                        name_of=names.get, find=virtual.get)
+    assert got == ["/dev/input/event18", "/dev/input/event9"]
+    # the virtual node isn't there (yet): keep the real one
+    assert M.use_proxies(sorted(names), {"Logitech G903 LS": "G903 Debounced"},
+                         name_of=names.get, find={}.get) == sorted(names)
+    assert M.use_proxies(sorted(names), {}, name_of=names.get, find=virtual.get) == sorted(names)

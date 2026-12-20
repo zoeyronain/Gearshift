@@ -102,6 +102,39 @@ def _usb_root(sys_path: str) -> str:
     return m.group(1) if m else sys_path
 
 
+# Another tool may grab a device's real input node and re-emit it as a virtual one
+# (a debounce filter, say). Only one process can grab a node, so for a pair
+# "real name" -> "virtual name" Gearshift hooks the virtual node instead.
+EVDEV_PROXIES: dict[str, str] = {}
+
+
+def _input_name(ev: str) -> str:
+    try:
+        with open(f"/sys/class/input/{ev}/device/name") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _virtual_node(name: str) -> str | None:
+    for ev in sorted(glob.glob("/sys/class/input/event*")):
+        base = os.path.basename(ev)
+        if _input_name(base) == name and "/devices/virtual/" in os.path.realpath(os.path.join(ev, "device")):
+            return "/dev/input/" + base
+    return None
+
+
+def use_proxies(nodes: list[str], proxies: dict[str, str], name_of=None, find=None) -> list[str]:
+    """Swap each node whose name has a proxy for the proxy's node, when that exists."""
+    name_of = name_of or (lambda path: _input_name(os.path.basename(path)))
+    find = find or _virtual_node
+    out = []
+    for path in nodes:
+        proxy = proxies.get(name_of(path))
+        out.append((proxy and find(proxy)) or path)
+    return out
+
+
 def evdev_nodes_for(hidraw_path: str) -> list[str]:
     node = os.path.basename(hidraw_path)
     real = os.path.realpath(f"/sys/class/hidraw/{node}/device")
@@ -112,7 +145,7 @@ def evdev_nodes_for(hidraw_path: str) -> list[str]:
         r = os.path.realpath(os.path.join(ev, "device"))
         if r.startswith(root + "/"):
             out.append("/dev/input/" + os.path.basename(ev))
-    return sorted(out)
+    return use_proxies(sorted(out), EVDEV_PROXIES) if EVDEV_PROXIES else sorted(out)
 
 
 class DeviceManager:

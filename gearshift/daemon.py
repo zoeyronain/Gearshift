@@ -22,6 +22,7 @@ from . import appwatch
 from .config import Config, bank_key
 from .hidpp import features as F
 from .hidpp.device import FeatureMissing, HidppError
+from .hidpp import manager as M
 from .hidpp.manager import DeviceManager, GDevice
 
 log = logging.getLogger("gearshiftd")
@@ -136,6 +137,8 @@ class Daemon:
         # buttons
         assigns, shifted = s.get("assignments", {}), s.get("assignments_shift", {})
         if self.remapper:
+            if M.EVDEV_PROXIES:      # the virtual node may have appeared since the probe
+                g.evdev_paths = M.evdev_nodes_for(g.hidraw.path)
             self.remapper.configure(g.uid, g.evdev_paths, assigns, shifted)
         # G-keys: with remapping available we take them over (unassigned ones act as
         # F1..Fn like G Hub does); without it the keyboard keeps its own behaviour.
@@ -807,10 +810,18 @@ def main() -> None:
     ap.add_argument("--no-remap", action="store_true", help="don't touch buttons (no evdev/uinput)")
     ap.add_argument("--no-lighting", action="store_true",
                     help="never touch the LEDs, so another tool (OpenRGB) can keep them")
+    ap.add_argument("--evdev-proxy", action="append", default=[], metavar="REAL=VIRTUAL",
+                    help="another tool grabs the input node named REAL and re-emits it as VIRTUAL: "
+                         "hook VIRTUAL instead (repeatable)")
     ap.add_argument("--probe", action="store_true", help="list devices and what they support, then exit")
     ap.add_argument("--app-detection", choices=["hyprland", "kwin", "games"],
                     help="force how the app in front is detected (default: automatic)")
     args = ap.parse_args()
+    for pair in args.evdev_proxy:
+        real, sep, virtual = pair.partition("=")
+        if not sep or not real or not virtual:
+            ap.error(f"--evdev-proxy wants REAL=VIRTUAL, got {pair!r}")
+        M.EVDEV_PROXIES[real] = virtual
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if args.probe:
