@@ -39,7 +39,8 @@ EFFECTS_BY_NAME = {v: k for k, v in F.EFFECT_NAMES.items()}
 
 
 class Daemon:
-    def __init__(self, remap: bool = True):
+    def __init__(self, remap: bool = True, lighting: bool = True):
+        self.lighting = lighting             # False: never touch the LEDs (another tool owns them)
         self.cfg = Config()
         self.mgr = DeviceManager(on_link=self._on_link)
         self.link_queue: "queue.Queue[tuple[str, int, bool]]" = queue.Queue()
@@ -215,8 +216,9 @@ class Daemon:
                 self._on_press(g.uid, name)
             self.remapper.dispatch(g.uid, name, down)
 
-    @staticmethod
-    def _active_lighting(lighting: dict) -> dict:
+    def _active_lighting(self, lighting: dict) -> dict:
+        if not self.lighting:
+            return {}
         return {k: v for k, v in (lighting or {}).items() if v and v.get("effect", "fixed") != "onboard"}
 
     def _apply_lighting(self, g: GDevice, lighting: dict) -> None:
@@ -734,6 +736,8 @@ class Daemon:
             F.set_dpi(g.hid, g.dpi_caps.clamp(int(a["dpi"])))
             return {"ok": True}
         if cmd == "preview_lighting":
+            if not self.lighting:
+                return {"ok": False, "reason": "lighting is off (--no-lighting)"}
             self._apply_lighting(self.mgr.devices[a["uid"]], a["lighting"])
             return {"ok": True}
         if cmd == "reset_device":
@@ -801,6 +805,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="gearshiftd")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--no-remap", action="store_true", help="don't touch buttons (no evdev/uinput)")
+    ap.add_argument("--no-lighting", action="store_true",
+                    help="never touch the LEDs, so another tool (OpenRGB) can keep them")
     ap.add_argument("--probe", action="store_true", help="list devices and what they support, then exit")
     ap.add_argument("--app-detection", choices=["hyprland", "kwin", "games"],
                     help="force how the app in front is detected (default: automatic)")
@@ -820,7 +826,7 @@ def main() -> None:
         if not mgr.devices:
             print("No HID++ devices answered. Check the udev rule / permissions (ls -l /dev/hidraw*).")
         os._exit(0)
-    d = Daemon(remap=not args.no_remap)
+    d = Daemon(remap=not args.no_remap, lighting=not args.no_lighting)
 
     def bye(*_):
         d.restore_devices()

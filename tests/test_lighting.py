@@ -106,3 +106,18 @@ def test_broken_device_does_not_stop_scan(monkeypatch):
     dm = daemon(monkeypatch, [bad, RX], {"/dev/hidraw3": Broken(), "/dev/hidraw8": rx})
     dm.rescan(force=True)
     assert list(dm.mgr.devices) == ["sn-1234abcd"]      # the good device behind it still found
+
+
+def test_no_lighting_flag_leaves_the_leds_alone(monkeypatch):
+    dm, kb = kb_setup(monkeypatch)
+    dm.lighting = False                           # gearshiftd --no-lighting
+    dm.rescan(force=True)
+    dm.cfg.data["profiles"]["Desktop"]["devices"]["sn-1234abcd"] = {
+        "lighting": {"all": {"effect": "fixed", "color": "#FF8000"}}}
+    dm.apply_profile("Desktop")
+    assert kb.mode == 1                           # keeps its own profile and backlight
+    assert kb.sw_light is None and kb.effects_set == [] and kb.perkey_fills == []
+    r = dm.handle({"cmd": "preview_lighting", "args": {
+        "uid": "sn-1234abcd", "lighting": {"all": {"effect": "fixed", "color": "#FF8000"}}}})
+    assert r["ok"] is False and "--no-lighting" in r["reason"]
+    assert kb.sw_light is None and kb.perkey_fills == []
